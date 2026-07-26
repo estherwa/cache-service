@@ -1,0 +1,56 @@
+services:
+  cache:
+    build: .
+    image: cache-service:1.0.0
+    container_name: cache-service
+    ports:
+      - "8000:8000"
+    environment:
+      # ---- logging -------------------------------------------------------------
+      CACHE_LOG_LEVEL: INFO
+      CACHE_LOG_FORMAT: json          # one JSON object per line, for log shipping
+      CACHE_LOG_ACCESS: "true"
+
+      # ---- namespace defaults --------------------------------------------------
+      CACHE_DEFAULT_EVICTION_POLICY: lru
+      CACHE_DEFAULT_MAX_MEMORY_BYTES: 64MiB
+      CACHE_AUTO_CREATE_NAMESPACES: "true"
+
+      # ---- process-wide memory -------------------------------------------------
+      # Deliberately well below the container limit below. This counts *cached data*;
+      # the interpreter, FastAPI, and per-connection buffers are on top of it, so
+      # setting it equal to the container limit would guarantee an OOM kill instead of
+      # an eviction.
+      CACHE_GLOBAL_MAX_MEMORY_BYTES: 256MiB
+      CACHE_MAX_VALUE_BYTES: 1MiB
+      # Measured, not guessed: see scripts/measure_overhead.py and DECISIONS.md.
+      CACHE_ENTRY_OVERHEAD_BYTES: "400"
+      CACHE_EVICTION_LOW_WATERMARK_RATIO: "0.95"
+
+      # ---- TTL / background maintenance ---------------------------------------
+      CACHE_JANITOR_ENABLED: "true"
+      CACHE_JANITOR_INTERVAL_SECONDS: "0.5"
+      CACHE_JANITOR_EXPIRY_BUDGET: "5000"
+
+      # ---- LFU aging -----------------------------------------------------------
+      CACHE_LFU_DECAY_INTERVAL_SECONDS: "60"
+
+      # ---- refresh-ahead -------------------------------------------------------
+      CACHE_REFRESH_AHEAD_RATIO: "0.2"
+    # Hard ceiling enforced by the kernel. The cache's own limit above is the soft one
+    # it manages by evicting; this is the backstop if something else leaks.
+    mem_limit: 512m
+    restart: unless-stopped
+    stop_grace_period: 15s
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import sys, urllib.request
+          sys.exit(0 if urllib.request.urlopen("http://127.0.0.1:8000/health/ready", timeout=2).status == 200 else 1)
+      interval: 15s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
