@@ -1,0 +1,31 @@
+services:
+  db:
+    # pgvector image so phase 3 (semantic search) needs no infra change.
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: bizdev
+      POSTGRES_PASSWORD: bizdev
+      POSTGRES_DB: bizdev
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bizdev"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      BIZDEV_DATABASE_URL: postgresql+psycopg://bizdev:bizdev@db:5432/bizdev
+      BIZDEV_LLM_BACKEND: ${BIZDEV_LLM_BACKEND:-openai}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ports:
+      - "8001:8000"
+
+volumes:
+  pgdata:
